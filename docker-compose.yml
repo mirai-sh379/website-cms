@@ -1,0 +1,59 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "123456"
+      POSTGRES_DB: shop
+    ports:
+      # host 5433 to avoid clashing with any local Postgres on 5432
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shop"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  server:
+    build:
+      context: ./server-side
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: "postgresql://postgres:123456@db:5432/shop?schema=public"
+      CLIENT_URL: "http://localhost:3000"
+      JWT_SECRET: "bofdsbjfdsi90iobefjibr"
+      SERVER_URL: "http://host.docker.internal:5000"
+      SERVER_DOMAIN: "localhost"
+      # Placeholder so the Google passport strategy constructs; real login needs real keys
+      GOOGLE_CLIENT_ID: "unused"
+      GOOGLE_CLIENT_SECRET: "unused"
+    ports:
+      - "5000:5000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  client:
+    build:
+      context: ./client-side
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      APP_ENV: "production"
+      APP_URL: "http://localhost:3000"
+      APP_DOMAIN: "localhost"
+      # Reachable from BOTH the host browser and in-container RSC fetches
+      SERVER_URL: "http://host.docker.internal:5000"
+    ports:
+      - "3000:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+volumes:
+  pgdata:
